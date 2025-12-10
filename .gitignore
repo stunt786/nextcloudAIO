@@ -1,0 +1,23 @@
+# Local data directories (created by Docker)
+db/
+nextcloud/
+onlyoffice/data/
+onlyoffice/logs/
+backups/
+
+# Environment file with secrets
+.env
+
+# SSL certificates
+certs/
+
+# Editor/IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db

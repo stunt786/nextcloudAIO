@@ -1,0 +1,104 @@
+version: '3.8'
+
+services:
+  db:
+    image: mariadb:10.11
+    container_name: nextcloud-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
+      MYSQL_DATABASE: "nextcloud"
+      MYSQL_USER: "nextcloud"
+    volumes:
+      - ./db:/var/lib/mysql
+    networks:
+      - nextcloud-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  nextcloud:
+    image: nextcloud:apache
+    container_name: nextcloud
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      NEXTCLOUD_TRUSTED_DOMAINS: "${NEXTCLOUD_TRUSTED_DOMAINS} onlyoffice localhost localhost:8080"
+      MYSQL_HOST: "db"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
+      MYSQL_DATABASE: "nextcloud"
+      MYSQL_USER: "nextcloud"
+
+      PHP_UPLOAD_LIMIT: 512M
+      PHP_MEMORY_LIMIT: 512M
+    volumes:
+      - nextcloud_data:/var/www/html
+    networks:
+      - nextcloud-network
+    depends_on:
+      - db
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    container_name: onlyoffice
+    restart: unless-stopped
+    ports:
+      - "8081:80"
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: "${ONLYOFFICE_JWT_SECRET}"
+      JWT_HEADER: "Authorization"
+      WOPI_ENABLED: "true"
+      USE_UNAUTHORIZED_STORAGE: "true"
+      ONLYOFFICE_HTTPS_HSTS_ENABLED: "false"
+    volumes:
+      - ./onlyoffice/data:/var/www/onlyoffice/Data
+      - ./onlyoffice/logs:/var/log/onlyoffice
+      - ./onlyoffice-fonts/fonts:/custom-fonts:ro
+      - ./onlyoffice-init.sh:/onlyoffice-init.sh:ro
+    networks:
+      - nextcloud-network
+    user: root
+    entrypoint: ["/onlyoffice-init.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/healthcheck || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+
+
+  db-backup:
+    image: alpine
+    container_name: nextcloud-db-backup
+    restart: unless-stopped
+    volumes:
+      - ./backups:/backups
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      MYSQL_HOST: "db"
+      MYSQL_DATABASE: "nextcloud"
+      MYSQL_USER: "nextcloud"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
+    networks:
+      - nextcloud-network
+    command: >
+      sh -c "apk add --no-cache mariadb-client && \
+             echo '0 2 * * * /usr/bin/mysqldump -h $MYSQL_HOST -u $MYSQL_USER -p$MYSQL_PASSWORD $MYSQL_DATABASE > /backups/nextcloud-db-backup-$(date +%Y%m%d-%H%M%S).sql' > /var/spool/cron/crontabs/root && \
+             crond -f -L /dev/stdout"
+
+networks:
+  nextcloud-network:
+    driver: bridge
+
+volumes:
+  nextcloud_data:
